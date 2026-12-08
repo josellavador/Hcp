@@ -64,8 +64,10 @@
   #ghSaveStatus.pending{color:var(--warn);font-weight:bold}
   .pager{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;font-size:.9rem;color:var(--muted)}
   .pager button:disabled{opacity:.4;cursor:default}
-  .tabs{display:flex;gap:6px;margin-bottom:16px}
-  .tabs button{flex:1;min-width:0;font-size:.88rem;padding-inline:4px;background:transparent;color:var(--green)}
+  .tabs{display:flex;gap:6px;margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .simin{width:84px;min-height:36px;padding:4px 8px;text-align:right}
+  .tabs button{flex:1 0 auto;white-space:nowrap;font-size:.88rem;padding-inline:12px;background:transparent;color:var(--green)}
   .tabs button[aria-selected="true"]{background:var(--green);color:#fff}
   @media (prefers-color-scheme: dark){ .tabs button[aria-selected="true"]{color:#10201a} }
   .tag{display:inline-block;border-radius:4px;padding:1px 7px;font-size:.78rem;margin-right:4px}
@@ -99,6 +101,7 @@
   <button type="button" role="tab" data-tab="hcp" aria-selected="false">HCP</button>
   <button type="button" role="tab" data-tab="sace" aria-selected="false">SACE</button>
   <button type="button" role="tab" data-tab="medias" aria-selected="false">Medias</button>
+  <button type="button" role="tab" data-tab="sim" aria-selected="false">Simulación</button>
   <button type="button" role="tab" data-tab="graficas" aria-selected="false">Gráficas</button>
 </div>
 
@@ -196,6 +199,18 @@
 </div>
 
 <div id="v-sace" hidden><section class="card"><h2>SACE: últimas 20 vueltas</h2><div id="saceView"></div></section></div>
+
+<div id="v-sim" hidden>
+  <section class="card">
+    <h2>Simulación: últimas 20 vueltas SACE</h2>
+    <p class="note" style="margin:0 0 12px">Modifica a mano el Bruto o el SACE de las vueltas de abajo y mira cómo quedaría tu HCP SACE. Las modificaciones solo se ven aquí (se guardan en este navegador) y no cambian tus vueltas reales ni GitHub.</p>
+    <div id="simRes"></div>
+  </section>
+  <section class="card">
+    <div id="simView"></div>
+    <div class="actions" style="margin-top:12px"><button class="ghost" id="simReset" type="button">Restablecer todas</button></div>
+  </section>
+</div>
 
 <div id="v-medias" hidden><section class="card"><h2>Medias: últimas 20 vueltas SACE</h2>
   <div id="mediasView"></div></section></div>
@@ -374,7 +389,7 @@ function render(){
   const N = calcIndex(sorted, 'hcpNeto'), S = calcIndex(sorted, 'sace');
   showIdx(N, 'idxN', 'idxNTxt'); showIdx(S, 'idxS', 'idxSTxt', 3);
   renderChart('hcpNeto', 'hcpChart', 'HCP', 1); renderChart('sace', 'saceChart', 'HCP SACE', 3);
-  renderView('hcpNeto', 'hcpView', 'HCP Neto', 1, 'neto', 'Golpes Neto'); renderView('sace', 'saceView', 'SACE', 3, 'bruto', 'Golpes Bruto'); renderMedias();
+  renderView('hcpNeto', 'hcpView', 'HCP Neto', 1, 'neto', 'Golpes Neto'); renderView('sace', 'saceView', 'SACE', 3, 'bruto', 'Golpes Bruto'); renderMedias(); simRender();
   const tb = document.getElementById('rows');
   const all = [...sorted].reverse();   // más recientes primero
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
@@ -614,7 +629,7 @@ function ghError(status){
   if(status === 403 || status === 404) return 'sin acceso: revisa el nombre del repositorio y que el token tenga Contents: Read and write';
   return 'GitHub respondió ' + status;
 }
-const APP_VERSION = '17-nov-2026 23:54 · v24';
+const APP_VERSION = '8-dic-2026 09:00 · v28';
 const hashStr = t => { let h = 5381; for(let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const rKey = r => [r.fecha, r.torneo.toLowerCase(), r.neto, r.bruto].join('|');
 const hora = () => new Date().toLocaleTimeString('es-ES', { hour:'2-digit', minute:'2-digit' });
@@ -742,6 +757,84 @@ function ghInit(){
   });
 }
 
+/* ============ PESTAÑA SIMULACIÓN: editar a mano las últimas 20 vueltas SACE y ver el HCP SACE resultante ============ */
+const SIM_KEY = 'golf-sim-edits-v1';   // solo en este navegador; no toca tus vueltas reales ni GitHub
+let simEdit = {};   // id de vuelta -> { bruto, sace } modificados a mano
+try{ const s = JSON.parse(localStorage.getItem(SIM_KEY)); if(s && typeof s === 'object') simEdit = s; }catch(e){}
+function simSave(){ try{ localStorage.setItem(SIM_KEY, JSON.stringify(simEdit)); }catch(e){} }
+function simBase(){   // últimas 20 vueltas SACE reales, de la más antigua a la más reciente
+  return [...rounds].sort((a,b) => a.fecha.localeCompare(b.fecha)).filter(r => r.sace != null).slice(-20);
+}
+function simRows(){
+  return simBase().map(r => { const e = simEdit[r.id] || {};
+    return { r, id:r.id, bruto:e.bruto != null ? e.bruto : r.bruto, sace:e.sace != null ? e.sace : r.sace, mod:e.bruto != null || e.sace != null }; });
+}
+function simCompute(){
+  const rows = simRows();
+  const now = calcIndex(rows.map(x => ({ sace:x.r.sace })), 'sace');
+  const objs = rows.map(x => ({ sace:x.sace, id:x.id }));
+  const res = calcIndex(objs, 'sace');
+  const rank = new Map([...res.set].sort((a,b) => a.sace - b.sace).map((o, i) => [o.id, i + 1]));
+  return { rows, now, res, rank };
+}
+function simTag(x, i, n, rank){
+  return (x.mod ? `<span class="tag" style="border:1px solid var(--warn);color:var(--warn)">Modificada</span>` : '')
+    + (rank.has(x.id) ? `<span class="tag in">Cuenta · ${rank.get(x.id)}ª mejor</span>` : '')
+    + (i === 0 && n === 20 ? '<span class="tag out">Sale la próxima</span>' : '')
+    + (x.mod ? ` <button type="button" class="ghost" data-reset="${esc(x.id)}" style="padding:0 8px;min-height:28px">↺</button>` : '');
+}
+function simSummary(c){
+  const nm = c.rows.filter(x => x.mod).length;
+  const a = c.now.index == null ? null : c.now.raw, b = c.res.index == null ? null : c.res.raw;
+  let d = '';
+  if(a != null && b != null){ const z = Math.abs(b - a) < 0.0005, down = b < a;
+    d = `<div class="note" style="margin:2px 0 0;color:${z ? 'var(--muted)' : (down ? 'var(--green)' : 'var(--warn)')}">${z ? 'Sin cambio' : (down ? '▼ ' : '▲ ') + f3(Math.abs(b - a)) + (down ? ' menos' : ' más')}</div>`; }
+  document.getElementById('simRes').innerHTML = `<div class="box azul">${nm ? `<b>${nm}</b> vuelta${nm === 1 ? '' : 's'} modificada${nm === 1 ? '' : 's'} a mano.` : 'Modifica el Bruto o el SACE de cualquier vuelta para ver cómo cambia tu HCP SACE.'}</div>
+    <div class="index" style="gap:24px;margin:16px 0"><div><div class="txt">HCP SACE simulado</div><div class="note" style="margin:0">Ahora: ${a == null ? '–' : f3(a)}</div><span class="num">${b == null ? '–' : f3(b)}</span>${d}</div></div>`;
+}
+function simPaint(c){   // actualiza sombreado y etiquetas sin tocar los campos (así no se pierde el foco)
+  const n = c.rows.length;
+  document.querySelectorAll('#simRows tr').forEach(tr => {
+    const i = +tr.dataset.i, x = c.rows[i]; if(!x) return;
+    tr.classList.toggle('best', c.rank.has(x.id));
+    tr.querySelector('.stag').innerHTML = simTag(x, i, n, c.rank);
+  });
+  simSummary(c);
+}
+function simRender(){
+  const c = simCompute(), n = c.rows.length, el = document.getElementById('simView');
+  if(!n){ el.innerHTML = '<p class="empty">Aún no hay vueltas SACE.</p>'; document.getElementById('simRes').innerHTML = ''; return; }
+  const inp = (id, f, v, dec) => `<input class="simin" data-id="${esc(id)}" data-f="${f}" inputmode="decimal" value="${esc(String(dec == null ? v : v.toFixed(dec)).replace('.', ','))}">`;
+  const body = [...c.rows].map((x, i) => ({ x, i })).reverse().map(({ x, i }, k) => `<tr data-i="${i}" class="${c.rank.has(x.id) ? 'best' : ''}${i === 0 && n === 20 ? ' old' : ''}">
+    <td class="n">${k + 1}</td><td>${fmtDate(x.r.fecha)}</td><td>${esc(x.r.torneo)}</td>
+    <td class="n">${inp(x.id, 'bruto', x.bruto)}</td><td class="n">${inp(x.id, 'sace', x.sace, 3)}</td><td class="stag">${simTag(x, i, n, c.rank)}</td></tr>`).join('');
+  el.innerHTML = `<div class="tablewrap"><table><thead><tr><th class="n">#</th><th>Fecha</th><th>Torneo</th><th class="n">Golpes Bruto</th><th class="n">SACE</th><th></th></tr></thead><tbody id="simRows">${body}</tbody></table></div>
+    <p class="note">Orden de más nuevo a más antiguo. Si cambias el Bruto, el SACE se recalcula con el Valor Campo, Slope, ASC y diferencial de esa vuelta; también puedes escribir el SACE directamente. Las sombreadas son las que hacen la media.</p>`;
+  simSummary(c);
+}
+document.getElementById('simView').addEventListener('input', e => {
+  const d = e.target.dataset; if(!d || !d.id) return;
+  const base = simBase().find(r => r.id === d.id); if(!base) return;
+  const v = num(e.target.value), cur = simEdit[d.id] || {};
+  if(d.f === 'bruto'){
+    if(!Number.isFinite(v)){ delete simEdit[d.id]; }
+    else {
+      const sace = calc({ bruto:v, cr:base.cr, slope:base.slope, asc:base.asc, dif:base.dif, cuenta:true }).sace;
+      if(v === base.bruto) delete simEdit[d.id]; else simEdit[d.id] = { bruto:v, sace };
+    }
+    const si = e.target.closest('tr').querySelector('[data-f="sace"]'); if(si) si.value = (simEdit[d.id] ? simEdit[d.id].sace : base.sace).toFixed(3).replace('.', ',');
+  } else {
+    if(!Number.isFinite(v) || Math.abs(v - base.sace) < 0.0005) delete simEdit[d.id];
+    else simEdit[d.id] = { bruto:cur.bruto != null ? cur.bruto : base.bruto, sace:v };
+  }
+  simSave(); simPaint(simCompute());
+});
+document.getElementById('simView').addEventListener('click', e => {
+  const id = e.target.dataset && e.target.dataset.reset; if(!id) return;
+  delete simEdit[id]; simSave(); simRender();
+});
+document.getElementById('simReset').addEventListener('click', e => armConfirm(e.currentTarget, 'Pulsa otra vez para restablecer todas', () => { simEdit = {}; simSave(); simRender(); }));
+
 document.getElementById('mediasView').addEventListener('input', e => {
   if(e.target.id !== 'quitarN') return;
   const pos = e.target.selectionStart; renderMedias();
@@ -750,7 +843,7 @@ document.getElementById('mediasView').addEventListener('input', e => {
 document.querySelector('.tabs').addEventListener('click', e => {
   const t = e.target.dataset && e.target.dataset.tab; if(!t) return;
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-  ['vueltas','hcp','sace','medias','graficas'].forEach(n => { document.getElementById('v-' + n).hidden = n !== t; });
+  ['vueltas','hcp','sace','medias','sim','graficas'].forEach(n => { document.getElementById('v-' + n).hidden = n !== t; });
 });
 
 (function(){   // paginación: de 30 en 30
