@@ -45,8 +45,8 @@
   th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line)}
   th{background:var(--green-soft);font-weight:bold}
   /* vista resumida: Torneo (3), Bruto (6), HCP Bruto (11), sace (13) y los botones (15) */
-  #roundsTable.compact th:not(:nth-child(3)):not(:nth-child(6)):not(:nth-child(11)):not(:nth-child(13)):not(:nth-child(15)),
-  #roundsTable.compact td:not(:nth-child(3)):not(:nth-child(6)):not(:nth-child(11)):not(:nth-child(13)):not(:nth-child(15)){display:none}
+  #roundsTable.compact th:not(:nth-child(3)):not(:nth-child(6)):not(:nth-child(11)):not(:nth-child(13)):not(:nth-child(17)),
+  #roundsTable.compact td:not(:nth-child(3)):not(:nth-child(6)):not(:nth-child(11)):not(:nth-child(13)):not(:nth-child(17)){display:none}
   #roundsTable.compact td:nth-child(3){white-space:normal;min-width:8em}
   #roundsTable.compact th:nth-child(6),#roundsTable.compact td:nth-child(6),
   #roundsTable.compact th:nth-child(11),#roundsTable.compact td:nth-child(11),
@@ -148,7 +148,7 @@
       <thead><tr>
         <th class="min" title="Federación">Fed</th><th>Fecha</th><th>Torneo</th><th>Campo</th>
         <th class="n">Neto HCP</th><th class="n">Bruto</th><th class="n">Valor Campo</th>
-        <th class="n">Slope</th><th class="n">ASC</th><th class="n">Diferencial</th><th class="n">HCP Bruto</th><th class="n">HCP Neto</th><th class="n">sace</th><th>Cuenta SACE</th><th></th>
+        <th class="n">Slope</th><th class="n">ASC</th><th class="n">Diferencial</th><th class="n">HCP Bruto</th><th class="n">HCP Neto</th><th class="n">sace</th><th>Cuenta SACE</th><th>Clasificación</th><th>Adjunto</th><th></th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -403,16 +403,17 @@ function render(){
   document.getElementById('pgInfo').textContent = `Página ${page} de ${pages} · ${all.length} vueltas`;
   document.getElementById('pgPrev').disabled = page <= 1;
   document.getElementById('pgNext').disabled = page >= pages;
-  if(!sorted.length){ tb.innerHTML = '<tr><td colspan="15" class="empty">Aún no hay vueltas. Guarda la primera con el formulario.</td></tr>'; return; }
+  if(!sorted.length){ tb.innerHTML = '<tr><td colspan="17" class="empty">Aún no hay vueltas. Guarda la primera con el formulario.</td></tr>'; return; }
   tb.innerHTML = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(r => `
     <tr class="${S.set.has(r) ? 'best' : ''}">
       <td class="min">${esc(r.federacion)}</td>
-      <td>${fmtDate(r.fecha)}</td><td>${esc(r.torneo)}${linksHtml(r)}</td><td>${esc(r.campo || '')}</td>
+      <td>${fmtDate(r.fecha)}</td><td>${esc(r.torneo)}</td><td>${esc(r.campo || '')}</td>
       <td class="n">${r.neto == null ? '–' : r.neto}</td><td class="n">${r.bruto}</td><td class="n">${fmtN(r.cr)}</td>
       <td class="n">${r.slope}</td><td class="n">${Number.isFinite(r.asc) ? r.asc : '–'}</td>
       <td class="n">${r.dif == null ? '–' : r.dif}</td>
       <td class="n"><b>${f1(r.hcpBruto)}</b></td><td class="n"><b>${cell(r.hcpNeto)}</b></td><td class="n"><b>${r.sace == null ? '–' : f3(r.sace)}</b></td>
       <td>${r.cuenta ? 'Sí' : 'No'}</td>
+      <td>${urlLink(r)}</td><td>${adjLink(r)}</td>
       <td><button class="ghost" data-edit="${r.id}" type="button" aria-label="Editar vuelta ${esc(r.torneo)}">Editar</button>
         <button class="danger" data-del="${r.id}" type="button" aria-label="Borrar vuelta ${esc(r.torneo)}">Borrar</button></td>
     </tr>`).join('');
@@ -482,18 +483,16 @@ function startEdit(id){
 // Doble pulsación para borrar (sin ventanas emergentes, que algunos móviles bloquean)
 
 /* ---- clasificación de cada torneo: URL y adjunto (PDF o imagen) guardado en GitHub, carpeta clasificaciones/ ---- */
-function linksHtml(r){
-  const a = [];
-  if(r.url && /^https?:\/\//i.test(r.url)) a.push(`<a href="${esc(r.url)}" target="_blank" rel="noopener">Clasificación ↗</a>`);
-  if(r.adj && /^clasificaciones\/[\w.\-]+$/.test(r.adj)) a.push(`<a href="${esc(r.adj)}" target="_blank" rel="noopener">Adjunto ↗</a>`);
-  return a.length ? `<div class="note" style="margin:2px 0 0">${a.join(' · ')}</div>` : '';
-}
+const adjHref = path => gh.repo.trim() ? `https://github.com/${gh.repo.trim()}/blob/HEAD/${path}` : path;
+const noLink = '<span style="color:var(--muted)">–</span>';
+function urlLink(r){ return r.url && /^https?:\/\//i.test(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">Ver ↗</a>` : noLink; }
+function adjLink(r){ return r.adj && /^clasificaciones\/[\w.\-]+$/.test(r.adj) ? `<a href="${esc(adjHref(r.adj))}" target="_blank" rel="noopener">Ver ↗</a>` : noLink; }
 let adjState = { path:'', pending:null, removed:false };
 function adjRefresh(){
   const el = document.getElementById('adjInfo'); if(!el) return;
   const has = adjState.pending || (adjState.path && !adjState.removed);
   el.innerHTML = adjState.pending ? `Adjunto listo: <b>${esc(adjState.pending.name)}</b> (${Math.round(adjState.pending.bytes / 1024)} KB). Se subirá a GitHub al guardar la vuelta.`
-    : (adjState.path && !adjState.removed ? `Adjunto guardado: <a href="${esc(adjState.path)}" target="_blank" rel="noopener">ver</a>.` : 'Sin adjunto.')
+    : (adjState.path && !adjState.removed ? `Adjunto guardado: <a href="${esc(adjHref(adjState.path))}" target="_blank" rel="noopener">ver</a>.` : 'Sin adjunto.')
     + '';
   if(has) el.innerHTML += ' <button type="button" class="ghost" id="adjDel" style="padding:0 10px;min-height:28px">Quitar adjunto</button>';
 }
@@ -705,7 +704,7 @@ function ghError(status){
   if(status === 403 || status === 404) return 'sin acceso: revisa el nombre del repositorio y que el token tenga Contents: Read and write';
   return 'GitHub respondió ' + status;
 }
-const APP_VERSION = '10-dic-2026 10:25 · v30';
+const APP_VERSION = '10-dic-2026 18:11 · v32';
 const hashStr = t => { let h = 5381; for(let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const rKey = r => [r.fecha, r.torneo.toLowerCase(), r.neto, r.bruto].join('|');
 const hora = () => new Date().toLocaleTimeString('es-ES', { hour:'2-digit', minute:'2-digit' });
