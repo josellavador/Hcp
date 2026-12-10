@@ -66,6 +66,10 @@
   .pager button:disabled{opacity:.4;cursor:default}
   .tabs{display:flex;gap:6px;margin-bottom:16px;overflow-x:auto;scrollbar-width:none}
   .tabs::-webkit-scrollbar{display:none}
+  .simfix{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;padding:10px 14px;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+  .simrow{display:flex;align-items:center;gap:20px}
+  .simfix .num{font-size:2.4rem;font-weight:bold;color:var(--green);line-height:1}
+  .simfix .txt{color:var(--muted);font-size:.9rem}
   .simin{width:84px;min-height:36px;padding:4px 8px;text-align:right}
   .tabs button{flex:1 0 auto;white-space:nowrap;font-size:.88rem;padding-inline:12px;background:transparent;color:var(--green)}
   .tabs button[aria-selected="true"]{background:var(--green);color:#fff}
@@ -204,12 +208,10 @@
 <div id="v-sace" hidden><section class="card"><h2>SACE: últimas 20 vueltas</h2><div id="saceView"></div></section></div>
 
 <div id="v-sim" hidden>
+  <section class="card simfix" id="simRes"></section>
   <section class="card">
-    <h2>Simulación: últimas 20 vueltas SACE</h2>
-    <p class="note" style="margin:0 0 12px">Modifica a mano el Bruto o el SACE de las vueltas de abajo y mira cómo quedaría tu HCP SACE. Las modificaciones solo se ven aquí (se guardan en este navegador) y no cambian tus vueltas reales ni GitHub.</p>
-    <div id="simRes"></div>
-  </section>
-  <section class="card">
+    <h2>Últimas 20 vueltas SACE</h2>
+    <p class="note" style="margin:0 0 12px">Modifica a mano el Bruto o el SACE de cualquier vuelta y mira arriba cómo quedaría tu HCP SACE. Las modificaciones solo se ven aquí (se guardan en este navegador) y no cambian tus vueltas reales ni GitHub.</p>
     <div id="simView"></div>
     <div class="actions" style="margin-top:12px"><button class="ghost" id="simReset" type="button">Restablecer todas</button></div>
   </section>
@@ -703,7 +705,7 @@ function ghError(status){
   if(status === 403 || status === 404) return 'sin acceso: revisa el nombre del repositorio y que el token tenga Contents: Read and write';
   return 'GitHub respondió ' + status;
 }
-const APP_VERSION = '8-dic-2026 18:13 · v29';
+const APP_VERSION = '10-dic-2026 10:25 · v30';
 const hashStr = t => { let h = 5381; for(let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
 const rKey = r => [r.fecha, r.torneo.toLowerCase(), r.neto, r.bruto].join('|');
 const hora = () => new Date().toLocaleTimeString('es-ES', { hour:'2-digit', minute:'2-digit' });
@@ -863,8 +865,8 @@ function simSummary(c){
   let d = '';
   if(a != null && b != null){ const z = Math.abs(b - a) < 0.0005, down = b < a;
     d = `<div class="note" style="margin:2px 0 0;color:${z ? 'var(--muted)' : (down ? 'var(--green)' : 'var(--warn)')}">${z ? 'Sin cambio' : (down ? '▼ ' : '▲ ') + f3(Math.abs(b - a)) + (down ? ' menos' : ' más')}</div>`; }
-  document.getElementById('simRes').innerHTML = `<div class="box azul">${nm ? `<b>${nm}</b> vuelta${nm === 1 ? '' : 's'} modificada${nm === 1 ? '' : 's'} a mano.` : 'Modifica el Bruto o el SACE de cualquier vuelta para ver cómo cambia tu HCP SACE.'}</div>
-    <div class="index" style="gap:24px;margin:16px 0"><div><div class="txt">HCP SACE simulado</div><div class="note" style="margin:0">Ahora: ${a == null ? '–' : f3(a)}</div><span class="num">${b == null ? '–' : f3(b)}</span>${d}</div></div>`;
+  document.getElementById('simRes').innerHTML = `<div class="simrow"><div><div class="txt">HCP SACE simulado</div><span class="num">${b == null ? '–' : f3(b)}</span></div>
+    <div><div class="note" style="margin:0">Ahora: ${a == null ? '–' : f3(a)}</div>${d}<div class="note" style="margin:2px 0 0">${nm ? `<b>${nm}</b> vuelta${nm === 1 ? '' : 's'} modificada${nm === 1 ? '' : 's'}` : 'Sin cambios'}</div></div></div>`;
 }
 function simPaint(c){   // actualiza sombreado y etiquetas sin tocar los campos (así no se pierde el foco)
   const n = c.rows.length;
